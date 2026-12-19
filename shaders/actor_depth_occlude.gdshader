@@ -21,14 +21,15 @@ uniform bool depth_u16 = false; // V2.1 uint16 Depth16: D = R*256 + B (supports 
 uniform vec3 xray_tint = vec3(0.518, 0.894, 0.847);
 
 varying vec2 v_scene_uv;
+varying vec4 v_mod;
 
 void vertex() {
+	v_mod = COLOR;
 	vec2 world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 	v_scene_uv = (world_pos - scene_origin) / scene_size;
 }
 
 void fragment() {
-	vec4 v_mod = COLOR;
 	vec4 col = texture(TEXTURE, UV);
 	if (col.a < 0.01) {
 		discard;

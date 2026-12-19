@@ -35,6 +35,12 @@ uniform vec3 caust_spk    : source_color = vec3(0.792, 0.910, 0.886);
 uniform vec3 wet_sand     : source_color = vec3(0.800, 0.667, 0.471);
 uniform vec3 wet_sand2    : source_color = vec3(0.878, 0.753, 0.549);
 
+varying vec4 v_mod;
+
+void vertex() {
+	v_mod = COLOR;
+}
+
 float px_hash(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
 	p3 += dot(p3, p3.yzx + 33.33);
@@ -49,7 +55,6 @@ float bayer2(vec2 ip) {
 }
 
 void fragment() {
-	vec4 v_mod = COLOR;
 	vec2 px = floor(UV * scene_size);
 	vec2 snapped_uv = (px + 0.5) / scene_size;
 	vec4 base_col = texture(TEXTURE, snapped_uv);
