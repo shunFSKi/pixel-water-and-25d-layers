@@ -45,6 +45,9 @@ def validate_scene(
     stride: int = 4,
     depth_u16: bool = False,
 ) -> dict:
+    global W, H
+    from PIL import Image as _PILImage
+    W, H = _PILImage.open(base_path).size
     base = u.load_rgb(base_path, W, H)
     walk = u.load_rgb(walk_path, W, H)
     depth = u.load_rgba(depth_path, W, H)
