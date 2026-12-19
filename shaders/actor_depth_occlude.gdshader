@@ -1,5 +1,4 @@
 shader_type canvas_item;
-render_mode unshaded;
 
 // V2.0 2.5D Pixel-Accurate Depth Occlusion Shader for Pre-Rendered 640x360 Isometric Scenes
 // Attach to any Character / NPC / Prop Sprite2D (or AnimatedSprite2D).
@@ -14,19 +13,22 @@ render_mode unshaded;
 
 uniform sampler2D depth_map : filter_nearest, repeat_disable;
 uniform vec2 scene_size = vec2(640.0, 360.0);
+uniform vec2 scene_origin = vec2(0.0, 0.0);
 uniform float actor_depth = 0.0; // Set every frame from GDScript: position.y + elevation_z
 uniform bool is_player = true;
 uniform bool depth_v2 = true;
+uniform bool depth_u16 = false; // V2.1 uint16 Depth16: D = R*256 + B (supports >510px canvases)
 uniform vec3 xray_tint = vec3(0.518, 0.894, 0.847);
 
 varying vec2 v_scene_uv;
 
 void vertex() {
 	vec2 world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
-	v_scene_uv = world_pos / scene_size;
+	v_scene_uv = (world_pos - scene_origin) / scene_size;
 }
 
 void fragment() {
+	vec4 v_mod = COLOR;
 	vec4 col = texture(TEXTURE, UV);
 	if (col.a < 0.01) {
 		discard;
@@ -34,13 +36,14 @@ void fragment() {
 	if (v_scene_uv.x >= 0.0 && v_scene_uv.x <= 1.0 && v_scene_uv.y >= 0.0 && v_scene_uv.y <= 1.0) {
 		vec4 d = texture(depth_map, v_scene_uv);
 		if (d.a > 0.5) {
-			float d_px = d.r * 510.0 + ((depth_v2 && d.b > 0.5) ? 1.0 : 0.0);
+			float d_px = depth_u16
+				? (round(d.r * 255.0) * 256.0 + round(d.b * 255.0))
+				: (d.r * 510.0 + ((depth_v2 && d.b > 0.5) ? 1.0 : 0.0));
 			if (d_px > actor_depth) {
 				if (depth_v2 && is_player && col.a > 0.55 && d.g > 0.35 && d.g < 0.70) {
 					vec2 sp = floor(v_scene_uv * scene_size);
-					int checker = (int(sp.x) ^ int(sp.y)) & 1;
-					if (checker == 0) {
-						COLOR = vec4(mix(col.rgb, xray_tint, 0.56), 0.86);
+					if (mod(sp.x + sp.y, 2.0) < 0.5) {
+						COLOR = vec4(mix(col.rgb, xray_tint, 0.56), 0.86) * v_mod;
 					} else {
 						discard;
 					}
@@ -48,12 +51,12 @@ void fragment() {
 					discard;
 				}
 			} else {
-				COLOR = col;
+				COLOR = col * v_mod;
 			}
 		} else {
-			COLOR = col;
+			COLOR = col * v_mod;
 		}
 	} else {
-		COLOR = col;
+		COLOR = col * v_mod;
 	}
 }

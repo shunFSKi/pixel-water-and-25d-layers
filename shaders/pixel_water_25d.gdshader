@@ -1,5 +1,4 @@
 shader_type canvas_item;
-render_mode unshaded;
 
 // Universal Witchbrook-Grade 2.5D Pixel-Art Water Shader for Godot 4
 // Supports ALL 4 Water Archetypes in ONE drop-in shader via `water_map.r`:
@@ -50,6 +49,7 @@ float bayer2(vec2 ip) {
 }
 
 void fragment() {
+	vec4 v_mod = COLOR;
 	vec2 px = floor(UV * scene_size);
 	vec2 snapped_uv = (px + 0.5) / scene_size;
 	vec4 base_col = texture(TEXTURE, snapped_uv);
@@ -57,11 +57,12 @@ void fragment() {
 	int wtype = int(round(wm.r * 255.0));
 
 	if (wtype < 16) {
-		COLOR = base_col;
+		COLOR = base_col * v_mod;
 	} else {
-		float t7 = floor(TIME * calm_fps) / calm_fps;
-		float t9 = floor(TIME * fast_fps) / fast_fps;
-		float t3 = floor(TIME * 3.0) / 3.0; // Ultra-serene 3-FPS Mirror Pond cadence!
+		float t_wrap = mod(TIME, 3600.0);
+		float t7 = floor(t_wrap * calm_fps) / calm_fps;
+		float t9 = floor(t_wrap * fast_fps) / fast_fps;
+		float t3 = floor(t_wrap * 3.0) / 3.0; // Ultra-serene 3-FPS Mirror Pond cadence!
 		float bay = bayer2(px);
 		vec3 out_rgb = base_col.rgb;
 
@@ -258,6 +259,6 @@ void fragment() {
 				}
 			}
 		}
-		COLOR = vec4(out_rgb, base_col.a);
+		COLOR = vec4(out_rgb, base_col.a) * v_mod;
 	}
 }

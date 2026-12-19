@@ -52,7 +52,14 @@ def _magick_bin() -> str:
 
 
 def load_rgb(path: Path | str, w: int = DEFAULT_W, h: int = DEFAULT_H) -> bytearray:
-    raw = subprocess.check_output([_magick_bin(), str(path), "-depth", "8", "rgb:-"])
+    try:
+        raw = subprocess.check_output([_magick_bin(), str(path), "-depth", "8", "rgb:-"])
+    except RuntimeError:
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        if im.size != (w, h):
+            raise ValueError(f"{path}: expected {w}x{h} RGB, got {im.size}")
+        return bytearray(im.tobytes())
     expected = w * h * 3
     if len(raw) != expected:
         raise ValueError(f"{path}: expected {w}x{h} RGB ({expected} bytes), got {len(raw)}")
@@ -60,7 +67,14 @@ def load_rgb(path: Path | str, w: int = DEFAULT_W, h: int = DEFAULT_H) -> bytear
 
 
 def load_rgba(path: Path | str, w: int = DEFAULT_W, h: int = DEFAULT_H) -> bytearray:
-    raw = subprocess.check_output([_magick_bin(), str(path), "-depth", "8", "rgba:-"])
+    try:
+        raw = subprocess.check_output([_magick_bin(), str(path), "-depth", "8", "rgba:-"])
+    except RuntimeError:
+        from PIL import Image
+        im = Image.open(path).convert("RGBA")
+        if im.size != (w, h):
+            raise ValueError(f"{path}: expected {w}x{h} RGBA, got {im.size}")
+        return bytearray(im.tobytes())
     expected = w * h * 4
     if len(raw) != expected:
         raise ValueError(f"{path}: expected {w}x{h} RGBA ({expected} bytes), got {len(raw)}")
@@ -137,6 +151,44 @@ def encode_depth_v2(
         else:
             out[o + 1] = 0
         out[o + 2] = 255 if (d_int & 1) else 0
+        out[o + 3] = 255
+    return out
+
+
+def encode_depth16(
+    depth_rgba: bytearray,
+    exact_depth: list[float],
+    canopy_mask: list[bool] | None = None,
+    soft_mask: list[bool] | None = None,
+    w: int = DEFAULT_W,
+    h: int = DEFAULT_H,
+) -> bytearray:
+    """Encode depthMap RGBA using V2.1 uint16 Depth16 (supports >510px canvases like 960x540 / 1280x720).
+
+    Contract:
+      R = (d_int >> 8) & 0xFF   (high byte of depth D)
+      G = 0   -> hard solid occluder
+          128 -> overhead canopy/eave (2x2 Bayer player X-ray)
+          255 -> soft ankle foliage
+      B = d_int & 0xFF          (low byte of depth D; true_D = R * 256 + B)
+      A = 255 occluder / 0 walkable floor
+    """
+    out = bytearray(depth_rgba)
+    n = w * h
+    for i in range(n):
+        o = i * 4
+        if out[o + 3] <= 128:
+            out[o] = out[o + 1] = out[o + 2] = out[o + 3] = 0
+            continue
+        d_int = max(0, min(65535, int(round(exact_depth[i]))))
+        out[o] = (d_int >> 8) & 0xFF
+        if canopy_mask is not None and canopy_mask[i]:
+            out[o + 1] = 128
+        elif soft_mask is not None and soft_mask[i]:
+            out[o + 1] = 255
+        else:
+            out[o + 1] = 0
+        out[o + 2] = d_int & 0xFF
         out[o + 3] = 255
     return out
 
@@ -237,8 +289,18 @@ def extract_walk_polygons(
 
 
 def save_png(buf: bytes | bytearray, w: int, h: int, channels: int, out_path: Path | str, scale: int = 1) -> None:
+    try:
+        magick = _magick_bin()
+    except RuntimeError:
+        from PIL import Image
+        mode = "RGBA" if channels == 4 else "RGB"
+        im = Image.frombytes(mode, (w, h), bytes(buf))
+        if scale > 1:
+            im = im.resize((w * scale, h * scale), Image.Resampling.NEAREST)
+        im.save(out_path)
+        return
     fmt = "rgba:-" if channels == 4 else "rgb:-"
-    cmd = [_magick_bin(), "-size", f"{w}x{h}", "-depth", "8", fmt]
+    cmd = [magick, "-size", f"{w}x{h}", "-depth", "8", fmt]
     if scale > 1:
         cmd += ["-filter", "Point", "-resize", f"{w * scale}x{h * scale}!"]
     cmd.append(str(out_path))

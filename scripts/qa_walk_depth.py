@@ -43,6 +43,7 @@ def validate_scene(
     meta_path: Path | None = None,
     out_qa_path: Path | None = None,
     stride: int = 4,
+    depth_u16: bool = False,
 ) -> dict:
     base = u.load_rgb(base_path, W, H)
     walk = u.load_rgb(walk_path, W, H)
@@ -64,7 +65,7 @@ def validate_scene(
                 canopy_px += 1
             elif depth[o + 1] < 64:
                 solid_px += 1
-    depth_is_v2 = depth_g_tags.issubset({0, 128, 255}) and depth_b_vals.issubset({0, 255})
+    depth_is_v2 = depth_g_tags.issubset({0, 128, 255}) and (True if depth_u16 else depth_b_vals.issubset({0, 255}))
 
     # --- Check 2A: Connected Components ---
     comp = [-1] * (W * H)
@@ -121,7 +122,11 @@ def validate_scene(
                         tag = depth[do + 1]
                         if tag >= 64:
                             continue  # Canopy/eave X-ray or soft foliage is intentional!
-                        d_px = depth[do] * 2.0 + (1.0 if (depth_is_v2 and depth[do + 2] > 127) else 0.0)
+                        d_px = (
+                            float(depth[do] * 256 + depth[do + 2])
+                            if depth_u16
+                            else depth[do] * 2.0 + (1.0 if (depth_is_v2 and depth[do + 2] > 127) else 0.0)
+                        )
                         delta_d = d_px - actor_d
                         if 0.5 < delta_d <= 12.0:
                             # Occluder base is nearly coplanar with our feet right ON walkable ground -> TRUE floor/rail leak bug!
@@ -174,7 +179,7 @@ def validate_scene(
             sdf_val = (r - 128) * 0.5 if walk_is_sdf else (10.0 if r >= 128 else -10.0)
             if r < 128:
                 anchor_alerts.append({"anchor": label, "x": ix, "y": iy, "issue": "NOT_WALKABLE", "sdf": sdf_val})
-            elif c != main_cid and len(major_islands) == 0:
+            elif c != main_cid:
                 anchor_alerts.append({"anchor": label, "x": ix, "y": iy, "issue": f"DISCONNECTED_COMP_{c}", "sdf": sdf_val})
 
     # --- Visual QA Overlay ---
@@ -248,11 +253,16 @@ def validate_scene(
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
+    raw_args = list(sys.argv[1:])
+    use_u16 = False
+    if "--depth16" in raw_args:
+        raw_args.remove("--depth16")
+        use_u16 = True
+    if len(raw_args) < 3:
         print(__doc__)
         sys.exit(1)
-    bp, wp, dp = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    mp = Path(sys.argv[4]) if len(sys.argv) >= 5 and sys.argv[4] != "-" else None
-    op = Path(sys.argv[5]) if len(sys.argv) >= 6 else None
-    res = validate_scene(bp, wp, dp, mp, op)
+    bp, wp, dp = Path(raw_args[0]), Path(raw_args[1]), Path(raw_args[2])
+    mp = Path(raw_args[3]) if len(raw_args) >= 4 and raw_args[3] != "-" else None
+    op = Path(raw_args[4]) if len(raw_args) >= 5 else None
+    res = validate_scene(bp, wp, dp, mp, op, depth_u16=use_u16)
     print(json.dumps(res, ensure_ascii=False, indent=2))
